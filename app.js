@@ -1,7 +1,7 @@
-// Content plan page. The items are fixed (items.enc, decrypted in the browser with the page password, which lets
-// anyone it is given to look). What people change (order, dates, status, approval, links, notes) is kept in a Google
-// Sheet through an Apps Script web app (config.js), and only named people may change it, each with their own login;
-// the sheet records every change under the login's name.
+// Content plan page. One login per person (username and password) opens the page and lets them make changes:
+// the item list and previews are encrypted under a content key that each person's password unwraps in the browser
+// (items.enc), and the same login is checked by the Google Sheet's Apps Script (config.js) for every read and change,
+// which it records under their name.
 (() => {
   const API = (window.PLAN_API || "").trim();
   const STATUSES = ["Ready for review", "Approved", "Scheduled", "Published", "Hold"];
@@ -14,9 +14,8 @@
   let tab = TABS.some((t) => "#" + t[0] === location.hash) ? location.hash.slice(1) : "all";
   const kind = (it) => (it.media.some((m) => m.kind === "video") ? "reels" : "cards");
   const inTab = (it) => tab === "all" || tab === "timeline" || kind(it) === tab;
-  const me = {pass: "", user: localStorage.getItem("plan.user") || "", code: localStorage.getItem("plan.code") || "",
-    admin: false, mustChange: false, ok: false};
-  const canEdit = () => !!(API && me.ok && !me.mustChange);
+  const me = {user: "", code: "", ok: false};
+  const canEdit = () => !!(API && me.ok);
   const call = (body) => fetch(API, {method: "POST", body: JSON.stringify(body)}).then((r) => r.json());
 
   const toast = (msg, err) => {
@@ -29,10 +28,12 @@
   // ---- unlocking: the item list and every preview are AES-256-GCM under a key from the password ----
   let key = null;
   const b64 = (t) => Uint8Array.from(atob(t), (c) => c.charCodeAt(0));
-  async function deriveKey(pw, enc) {
+  async function unwrap(pw, w, iter) {  // one person's password -> the content key
     const base = await crypto.subtle.importKey("raw", new TextEncoder().encode(pw), "PBKDF2", false, ["deriveKey"]);
-    return crypto.subtle.deriveKey({name: "PBKDF2", salt: b64(enc.salt), iterations: enc.iter, hash: "SHA-256"},
+    const kek = await crypto.subtle.deriveKey({name: "PBKDF2", salt: b64(w.salt), iterations: iter, hash: "SHA-256"},
       base, {name: "AES-GCM", length: 256}, false, ["decrypt"]);
+    const raw = await crypto.subtle.decrypt({name: "AES-GCM", iv: b64(w.iv)}, kek, b64(w.wk));
+    return crypto.subtle.importKey("raw", raw, "AES-GCM", false, ["decrypt"]);
   }
   const open = (k, iv, ct) => crypto.subtle.decrypt({name: "AES-GCM", iv}, k, ct);
   const urls = new Map();
@@ -49,42 +50,49 @@
     mediaUrl(JSON.parse(e.target.dataset.m)).then((u) => (e.target.src = u));
   }), {rootMargin: "600px"});
 
-  function askUnlock(err) {
+  function askLogin(err) {
     return new Promise((res) => {
       const d = $("#signin");
       $("#inPass").value = "";
       $("#unlockErr").hidden = !err;
-      d.oncancel = (e) => e.preventDefault();  // the page shows nothing until it is unlocked
-      d.onclose = () => res({pw: $("#inPass").value, remember: $("#inRemember").checked});
+      d.oncancel = (e) => e.preventDefault();  // the page shows nothing until someone signs in
+      d.onclose = () => res({user: $("#inUser").value.trim().toLowerCase(), pw: $("#inPass").value, remember: $("#inRemember").checked});
       d.showModal();
+      $(err ? "#inPass" : "#inUser").focus();
     });
   }
 
   async function load() {
     const enc = await fetch("items.enc", {cache: "no-store"}).then((r) => r.json());
-    let pw = localStorage.getItem("plan.pass") || "", remember = true, err = false;
+    let user = localStorage.getItem("plan.user") || "", pw = localStorage.getItem("plan.code") || "", remember = true, err = false;
     for (;;) {
-      if (!pw) ({pw, remember} = await askUnlock(err));
+      if (!user || !pw) ({user, pw, remember} = await askLogin(err));
       $("#list").innerHTML = '<p class="loading">Opening…</p>';
       try {
-        const k = await deriveKey(pw, enc);
-        const plain = await open(k, b64(enc.iv), b64(enc.ct));
-        key = k;
-        items = JSON.parse(new TextDecoder().decode(plain)).items;
+        const w = (enc.users || {})[user];
+        if (!w) throw new Error("no such user");
+        key = await unwrap(pw, w, enc.iter);
+        items = JSON.parse(new TextDecoder().decode(await open(key, b64(enc.iv), b64(enc.ct)))).items;
         break;
-      } catch (e) { pw = ""; err = true; localStorage.removeItem("plan.pass"); }
+      } catch (e) {
+        pw = ""; err = true;
+        localStorage.removeItem("plan.code");
+        $("#inUser").value = user;
+      }
     }
-    me.pass = pw;
-    if (remember) localStorage.setItem("plan.pass", pw);
+    Object.assign(me, {user, code: pw, ok: true});
+    localStorage.setItem("plan.user", user);
+    if (remember) localStorage.setItem("plan.code", pw);
     if (API) {
       try {
-        const r = await call({action: "read", pass: me.pass});
+        const r = await call({action: "read", user, code: pw});
         if (!r.ok) throw new Error(r.error);
+        me.name = r.name;
         state = Object.fromEntries((r.rows || []).map((x) => [x.id, x]));
       } catch (e) {
-        banner("Could not reach the shared sheet. Please reload the page.");
+        me.ok = false;
+        banner("Could not reach the shared sheet, so changes are off for now. Please reload the page.");
       }
-      if (me.user && me.code) await signIn(me.user, me.code, true);
     } else {
       banner("View only: editing opens once the shared sheet is connected.");
     }
@@ -95,91 +103,22 @@
   function whoBox() {
     const w = $("#who");
     w.innerHTML = "";
-    const btn = (text, fn, title) => { const b = el("button", {textContent: text, title: title || ""}); b.onclick = fn; w.append(b); };
-    if (me.ok) {
-      w.append(el("span", {className: "me", textContent: me.user}));
-      btn("Change password", () => askChange(false));
-      if (me.admin) btn("Reset a password", resetSomeone, "Give someone a new starting password");
-      btn("Sign out", signOut);
-    } else if (API) btn("Sign in to edit", () => askLogin());
-    btn("Lock", () => { localStorage.removeItem("plan.pass"); signOut(); location.reload(); }, "Forget the page password on this device");
+    w.append(el("span", {className: "me", textContent: me.name || me.user}));
+    const b = el("button", {textContent: "Sign out", title: "Forget the login on this device"});
+    b.onclick = () => { localStorage.removeItem("plan.code"); location.reload(); };
+    w.append(b);
     document.body.classList.toggle("ro", !canEdit());
   }
 
-  function signOut() {
-    Object.assign(me, {user: "", code: "", ok: false, admin: false, mustChange: false});
-    localStorage.removeItem("plan.user"); localStorage.removeItem("plan.code");
-    render();
-  }
-  async function signIn(user, code, quiet) {
-    try {
-      const r = await call({action: "login", user, code});
-      if (!r.ok) {
-        if (!quiet) return r.error === "locked" ? "Too many tries. Please wait 15 minutes." : "That name and password do not match.";
-        signOut(); return "";
-      }
-      Object.assign(me, {user: r.name, code, ok: true, admin: !!r.admin, mustChange: !!r.mustChange});
-      localStorage.setItem("plan.user", r.name); localStorage.setItem("plan.code", code);
-      if (me.mustChange) setTimeout(() => askChange(true), 0);
-      return "";
-    } catch (e) { return "Could not reach the shared sheet."; }
-  }
-  function askLogin() {
-    const d = $("#login");
-    $("#lgName").value = me.user; $("#lgPass").value = ""; $("#lgErr").hidden = true;
-    d.showModal();
-    $("#lgCancel").onclick = () => d.close();
-    $("#lgForm").onsubmit = async (e) => {
-      e.preventDefault();
-      $("#lgErr").hidden = true;
-      const err = await signIn($("#lgName").value.trim(), $("#lgPass").value);
-      if (err) { $("#lgErr").textContent = err; $("#lgErr").hidden = false; return; }
-      d.close(); toast("Signed in as " + me.user); render();
-    };
-  }
-  function askChange(forced) {
-    const d = $("#chpass");
-    $("#cpNew").value = ""; $("#cpAgain").value = ""; $("#cpErr").hidden = true;
-    $("#cpWhy").textContent = forced ? "Please choose your own password before making changes." : "";
-    $("#cpCancel").hidden = forced;
-    d.oncancel = (e) => { if (forced) e.preventDefault(); };
-    d.showModal();
-    $("#cpCancel").onclick = () => d.close();
-    $("#cpForm").onsubmit = async (e) => {
-      e.preventDefault();
-      const n = $("#cpNew").value, err = (t) => { $("#cpErr").textContent = t; $("#cpErr").hidden = false; };
-      if (n.length < 8) return err("At least 8 characters, please.");
-      if (n !== $("#cpAgain").value) return err("The two passwords are not the same.");
-      try {
-        const r = await call({action: "setpass", user: me.user, code: me.code, newcode: n});
-        if (!r.ok) return err("Not changed: " + r.error);
-      } catch (x) { return err("Could not reach the shared sheet."); }
-      me.code = n; me.mustChange = false; localStorage.setItem("plan.code", n);
-      d.close(); toast("Password changed ✓"); render();
-    };
-  }
-  async function resetSomeone() {
-    const target = (prompt("Whose password should be reset? (their name)") || "").trim();
-    if (!target) return;
-    try {
-      const r = await call({action: "reset", user: me.user, code: me.code, target});
-      if (!r.ok) return toast("Not reset: " + r.error, true);
-      if (r.name === me.user) { me.code = r.password; me.mustChange = true; localStorage.setItem("plan.code", r.password); }
-      alert(`New starting password for ${r.name}:\n\n${r.password}\n\nIt is also in the sheet's Logins tab. They will be asked to change it.`);
-      if (me.mustChange) askChange(true);
-    } catch (e) { toast("Could not reach the shared sheet.", true); }
-  }
-
   async function save(updates) {
-    if (!canEdit()) { render(); if (API && !me.ok) askLogin(); return false; }
+    if (!canEdit()) { render(); return false; }
     if (!updates.length) return true;
-    updates.forEach((u) => { state[u.id] = Object.assign({}, state[u.id] || {id: u.id}, u.set, {updated_by: me.user, updated_at: "just now"}); });
+    updates.forEach((u) => { state[u.id] = Object.assign({}, state[u.id] || {id: u.id}, u.set, {updated_by: me.name || me.user, updated_at: "just now"}); });
     render();
     try {
       const r = await call({action: "save", user: me.user, code: me.code, updates});
       if (!r.ok) {
-        if (r.error === "change_password") { me.mustChange = true; askChange(true); }
-        else if (r.error === "login") { toast("Your login has changed: please sign in again", true); signOut(); }
+        if (r.error === "login") { toast("Your login has changed: please sign in again", true); localStorage.removeItem("plan.code"); setTimeout(() => location.reload(), 1500); }
         else toast("Not saved: " + (r.error || ""), true);
         return false;
       }
@@ -307,7 +246,7 @@
     const approved = val(it, "approved") === "true";
     const chk = el("input", {type: "checkbox", checked: approved});
     chk.onchange = () => save([{id: it.id, set: chk.checked
-      ? {approved: "true", approved_by: me.user, status: st === "Ready for review" || st === "Hold" ? "Approved" : st}
+      ? {approved: "true", approved_by: me.name || me.user, status: st === "Ready for review" || st === "Hold" ? "Approved" : st}
       : {approved: "false", approved_by: ""}}]);
     const appr = el("label", {className: "approve"}, [chk, approved ? el("span", {className: "ok", textContent: "Approved" + (val(it, "approved_by") ? " · " + val(it, "approved_by") : "")}) : "Approve"]);
     const pub = el("input", {type: "date", value: val(it, "published_on")});
