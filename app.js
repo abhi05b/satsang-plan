@@ -3,12 +3,12 @@
 (() => {
   const API = (window.PLAN_API || "").trim();
   const STATUSES = ["Ready for review", "Approved", "Scheduled", "Published", "Hold"];
-  const HI = {"Ready for review": "समीक्षा बाकी", "Approved": "स्वीकृत", "Scheduled": "शेड्यूल", "Published": "प्रकाशित", "Hold": "रोका गया"};
-  const MONTHS = ["जनवरी", "फ़रवरी", "मार्च", "अप्रैल", "मई", "जून", "जुलाई", "अगस्त", "सितंबर", "अक्टूबर", "नवंबर", "दिसंबर"];
-  const DAYS = ["रवि", "सोम", "मंगल", "बुध", "गुरु", "शुक्र", "शनि"];
+  const HI = {"Ready for review": "To review", "Approved": "Approved", "Scheduled": "Scheduled", "Published": "Published", "Hold": "On hold"};
+  const MONTHS = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"];
+  const DAYS = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
   const $ = (s, el = document) => el.querySelector(s);
   let items = [], state = {}, filter = "all";
-  const TABS = [["all", "सब", "All"], ["reels", "रील / Shorts", "Reels"], ["cards", "कार्ड / Posts", "Cards"]];
+  const TABS = [["all", "All", "All"], ["reels", "Reels / Shorts", "Reels"], ["cards", "Cards / Posts", "Cards"]];
   let tab = TABS.some((t) => "#" + t[0] === location.hash) ? location.hash.slice(1) : "all";
   const kind = (it) => (it.media.some((m) => m.kind === "video") ? "reels" : "cards");
   const inTab = (it) => tab === "all" || kind(it) === tab;
@@ -65,7 +65,7 @@
     let pw = localStorage.getItem("plan.pass") || "", remember = true, err = false;
     for (;;) {
       if (!pw) ({pw, remember} = await askUnlock(err));
-      $("#list").innerHTML = '<p class="loading">खुल रहा है…</p>';
+      $("#list").innerHTML = '<p class="loading">Opening…</p>';
       try {
         const k = await deriveKey(pw, enc);
         const plain = await open(k, b64(enc.iv), b64(enc.ct));
@@ -82,11 +82,11 @@
         if (!r.ok) throw new Error(r.error);
         state = Object.fromEntries((r.rows || []).map((x) => [x.id, x]));
       } catch (e) {
-        banner("साझा शीट से जुड़ नहीं पाए; पेज फिर से खोलें। (Could not reach the shared sheet.)");
+        banner("Could not reach the shared sheet. Please reload the page.");
       }
     } else {
       state = JSON.parse(localStorage.getItem("plan.local") || "{}");
-      banner("अभी यह पेज केवल इस डिवाइस पर बदलाव रखता है। (Not connected to the shared sheet yet: changes stay on this device.)");
+      banner("Not connected to the shared sheet yet: changes are kept on this device only.");
     }
     render();
   }
@@ -96,27 +96,27 @@
     const w = $("#who");
     w.innerHTML = "";
     w.append(Object.assign(document.createElement("span"), {textContent: (me.name || "") + " "}));
-    const b = Object.assign(document.createElement("button"), {textContent: "लॉक करें", title: "इस डिवाइस पर पासवर्ड भूल जाएँ"});
+    const b = Object.assign(document.createElement("button"), {textContent: "Lock", title: "Forget the password on this device"});
     b.onclick = () => { localStorage.removeItem("plan.pass"); location.reload(); };
     w.append(b);
   }
 
   async function save(updates) {
-    updates.forEach((u) => { state[u.id] = Object.assign({}, state[u.id] || {id: u.id}, u.set, {updated_by: me.name || "", updated_at: "अभी"}); });
-    if (!API) { localStorage.setItem("plan.local", JSON.stringify(state)); toast("इस डिवाइस पर सहेजा"); render(); return true; }
+    updates.forEach((u) => { state[u.id] = Object.assign({}, state[u.id] || {id: u.id}, u.set, {updated_by: me.name || "", updated_at: "just now"}); });
+    if (!API) { localStorage.setItem("plan.local", JSON.stringify(state)); toast("Saved on this device"); render(); return true; }
     render();
     try {
       const r = await fetch(API, {method: "POST", body: JSON.stringify({pass: me.pass, who: me.name, updates})}).then((r) => r.json());
       if (!r.ok) {
-        if (r.error === "passcode") toast("शीट का पासवर्ड पेज से अलग है: व्यवस्थापक को बताएँ", true);
-        else toast("सहेजा नहीं गया: " + (r.error || ""), true);
+        if (r.error === "passcode") toast("The sheet's password differs from the page's: please tell the admin", true);
+        else toast("Not saved: " + (r.error || ""), true);
         return false;
       }
       state = Object.fromEntries((r.rows || []).map((x) => [x.id, x]));
-      toast("सहेजा गया ✓");
+      toast("Saved ✓");
       render();
       return true;
-    } catch (e) { toast("सहेजा नहीं गया (नेटवर्क)", true); return false; }
+    } catch (e) { toast("Not saved (network)", true); return false; }
   }
 
   function renumber(list) {
@@ -145,7 +145,7 @@
     const pool = items.filter(inTab);
     const counts = {all: pool.length};
     STATUSES.forEach((s) => (counts[s] = pool.filter((it) => val(it, "status") === s).length));
-    [["all", "सब"], ...STATUSES.map((s) => [s, HI[s]])].forEach(([k, label]) => {
+    [["all", "All"], ...STATUSES.map((s) => [s, HI[s]])].forEach(([k, label]) => {
       const b = document.createElement("button");
       b.className = "chip" + (filter === k ? " on" : "");
       b.innerHTML = `${label}<b>${counts[k]}</b>`;
@@ -157,7 +157,7 @@
   function niceDate(s) {
     if (!/^\d{4}-\d{2}-\d{2}$/.test(s)) return s || "";
     const d = new Date(s + "T00:00:00");
-    return `${DAYS[d.getDay()]}, ${d.getDate()} ${MONTHS[d.getMonth()]}`;
+    return `${DAYS[d.getDay()]}, ${d.getDate()} ${MONTHS[d.getMonth()].slice(0, 3)}`;
   }
 
   function el(tag, attrs = {}, kids = []) {
@@ -174,8 +174,8 @@
     const root = el("article", {className: "item st-" + st.split(" ")[0].toLowerCase(), draggable: false});
     root.dataset.id = it.id;
     // order and moving
-    const up = el("button", {textContent: "↑", title: "ऊपर"}), down = el("button", {textContent: "↓", title: "नीचे"});
-    const handle = el("span", {className: "handle", textContent: "⠿", title: "खींचकर क्रम बदलें"});
+    const up = el("button", {textContent: "↑", title: "Move up"}), down = el("button", {textContent: "↓", title: "Move down"});
+    const handle = el("span", {className: "handle", textContent: "⠿", title: "Drag to reorder"});
     up.onclick = () => move(all, idx, -1); down.onclick = () => move(all, idx, 1);
     handle.onmousedown = () => (root.draggable = true);
     root.ondragstart = (e) => { root.classList.add("dragging"); e.dataTransfer.setData("text/plain", it.id); };
@@ -199,7 +199,7 @@
         const poster = el("img", {alt: it.title});
         poster.dataset.m = JSON.stringify(m.poster);
         seen.observe(poster);
-        const play = el("button", {className: "play", textContent: "▶", title: "चलाएँ"});
+        const play = el("button", {className: "play", textContent: "▶", title: "Play"});
         play.onclick = async () => {
           play.textContent = "…"; play.disabled = true;
           const v = el("video", {src: await mediaUrl(m.src), controls: true, autoplay: true, playsInline: true});
@@ -231,26 +231,26 @@
     const time = el("input", {type: "text", value: val(it, "time"), placeholder: "7:00 am"});
     time.onchange = () => save([{id: it.id, set: {time: time.value}}]);
     const sel = el("select", {className: "s-" + st.split(" ")[0].toLowerCase()});
-    STATUSES.forEach((s) => sel.append(el("option", {value: s, textContent: HI[s] + " · " + s, selected: s === st})));
+    STATUSES.forEach((s) => sel.append(el("option", {value: s, textContent: HI[s], selected: s === st})));
     sel.onchange = () => save([{id: it.id, set: {status: sel.value}}]);
     const approved = val(it, "approved") === "true";
     const chk = el("input", {type: "checkbox", checked: approved});
     chk.onchange = () => save([{id: it.id, set: chk.checked
       ? {approved: "true", approved_by: me.name || "", status: st === "Ready for review" || st === "Hold" ? "Approved" : st}
       : {approved: "false", approved_by: ""}}]);
-    const appr = el("label", {className: "approve"}, [chk, approved ? el("span", {className: "ok", textContent: "स्वीकृत" + (val(it, "approved_by") ? " · " + val(it, "approved_by") : "")}) : "स्वीकृत करें"]);
+    const appr = el("label", {className: "approve"}, [chk, approved ? el("span", {className: "ok", textContent: "Approved" + (val(it, "approved_by") ? " · " + val(it, "approved_by") : "")}) : "Approve"]);
     const pub = el("input", {type: "date", value: val(it, "published_on")});
     pub.onchange = () => save([{id: it.id, set: pub.value ? {published_on: pub.value, status: "Published"} : {published_on: ""}}]);
     const link = el("input", {type: "url", value: val(it, "link"), placeholder: "https://…"});
     link.onchange = () => save([{id: it.id, set: {link: link.value}}]);
-    const notes = el("textarea", {value: val(it, "notes"), rows: 1, placeholder: "टिप्पणी"});
+    const notes = el("textarea", {value: val(it, "notes"), rows: 1, placeholder: "Notes"});
     notes.onchange = () => save([{id: it.id, set: {notes: notes.value}}]);
-    f.append(field("तारीख़ (planned)", date), field("समय", time), field("स्थिति", sel), appr,
-      field("प्रकाशित हुआ (date)", pub), field("पोस्ट का लिंक", link), field("टिप्पणी", notes, "wide"));
+    f.append(field("Planned date", date), field("Time", time), field("Status", sel), appr,
+      field("Published on", pub), field("Post link", link), field("Notes", notes, "wide"));
     body.append(f);
-    if (val(it, "link")) body.append(el("p", {className: "meta"}, [el("a", {href: val(it, "link"), target: "_blank", rel: "noopener", textContent: "पोस्ट देखें ↗"})]));
+    if (val(it, "link")) body.append(el("p", {className: "meta"}, [el("a", {href: val(it, "link"), target: "_blank", rel: "noopener", textContent: "View post ↗"})]));
     const s = state[it.id];
-    if (s && s.updated_by) body.append(el("p", {className: "meta", textContent: `आख़िरी बदलाव: ${s.updated_by}, ${s.updated_at || ""}`}));
+    if (s && s.updated_by) body.append(el("p", {className: "meta", textContent: `Last change: ${s.updated_by}, ${s.updated_at || ""}`}));
     root.append(body);
     return root;
   }
@@ -271,12 +271,12 @@
     shown.forEach((it) => {
       const d = val(it, "date");
       const m = /^\d{4}-\d{2}/.test(d) ? MONTHS[Number(d.slice(5, 7)) - 1] + " " + d.slice(0, 4) : "";
-      if (m !== month) { month = m; L.append(el("h2", {className: "month", textContent: m || "तारीख़ तय नहीं"})); }
+      if (m !== month) { month = m; L.append(el("h2", {className: "month", textContent: m || "No date yet"})); }
       const c = card(it, shown.indexOf(it), shown);
       $(".head", c).append(el("span", {className: "tag", textContent: niceDate(d)}));
       L.append(c);
     });
-    if (!shown.length) L.append(el("p", {className: "loading", textContent: "इस स्थिति में कुछ नहीं।"}));
+    if (!shown.length) L.append(el("p", {className: "loading", textContent: "Nothing here."}));
   }
 
   $("#byDate").onclick = () => {
