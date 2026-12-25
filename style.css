@@ -1,0 +1,101 @@
+:root {
+  --bg: #120a07; --panel: #1d120c; --panel2: #26170f; --line: #3a271b;
+  --ink: #fbf1e3; --soft: #c9b39c; --gold: #e8bd6a; --gold2: #f6d999; --red: #e07a5f; --green: #8fc48a; --blue: #8fb3e0;
+}
+* { box-sizing: border-box; }
+html, body { margin: 0; background: var(--bg); color: var(--ink); font-family: 'Mukta', system-ui, sans-serif; font-size: 16px; }
+body { background: radial-gradient(1200px 500px at 50% -200px, rgba(232,189,106,.12), transparent 70%) var(--bg); min-height: 100vh; }
+button, input, select, textarea { font: inherit; color: inherit; }
+
+.top { display: flex; justify-content: space-between; align-items: center; gap: 12px; padding: 18px 20px 8px; max-width: 1100px; margin: 0 auto; }
+.brand { display: flex; align-items: center; gap: 14px; }
+.brand img { width: 52px; height: 52px; }
+.brand h1 { font-family: 'Tiro Devanagari Hindi', serif; font-weight: 400; font-size: 30px; margin: 0; color: var(--gold2); line-height: 1.1; }
+.brand p { margin: 2px 0 0; color: var(--soft); font-size: 14px; }
+.who { font-size: 14px; color: var(--soft); text-align: right; }
+.who button { background: none; border: 1px solid var(--line); border-radius: 999px; padding: 4px 12px; cursor: pointer; color: var(--gold); }
+
+.banner { max-width: 1100px; margin: 6px auto; padding: 10px 16px; border-radius: 10px; background: #3a2412; color: var(--gold2); font-size: 14px; }
+
+.tabs { max-width: 1100px; margin: 8px auto 0; padding: 0 20px; display: flex; gap: 4px; border-bottom: 1px solid var(--line); }
+.tab { background: none; border: none; border-bottom: 3px solid transparent; padding: 10px 16px 8px; cursor: pointer; font-size: 17px; font-weight: 600; color: var(--soft); }
+.tab b { font-weight: 500; font-size: 13px; background: var(--panel2); border-radius: 999px; padding: 1px 8px; margin-left: 4px; color: var(--soft); }
+.tab.on { color: var(--gold2); border-bottom-color: var(--gold); }
+.tab.on b { background: var(--gold); color: #2a1606; }
+.bar { position: sticky; top: 0; z-index: 5; background: rgba(18,10,7,.92); backdrop-filter: blur(8px); border-bottom: 1px solid var(--line); }
+.bar > * { max-width: 1100px; margin: 0 auto; }
+.bar { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 8px; padding: 10px 20px; }
+.chips { display: flex; flex-wrap: wrap; gap: 6px; margin: 0; }
+.chip { border: 1px solid var(--line); background: var(--panel); border-radius: 999px; padding: 4px 12px; cursor: pointer; font-size: 14px; color: var(--soft); }
+.chip b { color: var(--ink); font-weight: 600; margin-left: 4px; }
+.chip.on { background: var(--gold); color: #2a1606; border-color: var(--gold); }
+.chip.on b { color: #2a1606; }
+.tools { margin: 0; }
+.tools button { border: 1px solid var(--line); background: var(--panel); border-radius: 8px; padding: 5px 12px; cursor: pointer; font-size: 14px; color: var(--gold); }
+
+main { max-width: 1100px; margin: 0 auto; padding: 10px 20px 80px; }
+.loading { color: var(--soft); }
+.month { font-family: 'Tiro Devanagari Hindi', serif; color: var(--gold); font-size: 22px; margin: 26px 0 8px; font-weight: 400; }
+
+.item { display: grid; grid-template-columns: 34px 200px 1fr; gap: 16px; background: var(--panel); border: 1px solid var(--line); border-radius: 14px; padding: 14px; margin: 10px 0; }
+.item.dragging { opacity: .45; }
+.item.over { outline: 2px dashed var(--gold); }
+.item.st-published { border-color: #2f4a2c; }
+.item.st-hold { border-color: #5a2f22; }
+.grip { display: flex; flex-direction: column; align-items: center; gap: 6px; color: var(--soft); }
+.grip .n { font-weight: 700; color: var(--gold); font-size: 18px; }
+.grip .handle { cursor: grab; font-size: 20px; line-height: 1; user-select: none; }
+.grip button { background: var(--panel2); border: 1px solid var(--line); border-radius: 6px; width: 30px; height: 26px; cursor: pointer; color: var(--soft); padding: 0; }
+.media { display: flex; gap: 6px; overflow-x: auto; align-items: flex-start; align-self: start; }
+.media img, .media video { width: 200px; aspect-ratio: 4 / 5; object-fit: cover; border-radius: 10px; background: #000; flex: none; cursor: zoom-in; }
+.media video { aspect-ratio: 9 / 16; object-fit: contain; cursor: auto; }
+.media.multi img { width: 160px; }
+.body { min-width: 0; }
+.head { display: flex; flex-wrap: wrap; align-items: baseline; gap: 8px 12px; }
+.head h3 { margin: 0; font-size: 19px; font-weight: 700; }
+.tag { font-size: 12px; padding: 1px 8px; border-radius: 999px; background: var(--panel2); color: var(--soft); border: 1px solid var(--line); }
+.master { color: var(--gold); font-size: 14px; margin: 4px 0 0; }
+.words { font-family: 'Tiro Devanagari Hindi', serif; font-size: 18px; line-height: 1.6; margin: 8px 0 10px; color: var(--ink); }
+.words.more { display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; cursor: pointer; }
+.fields { display: grid; grid-template-columns: repeat(auto-fill, minmax(135px, 1fr)); gap: 8px 10px; }
+.fields label { display: flex; flex-direction: column; font-size: 12px; color: var(--soft); gap: 3px; }
+.fields input, .fields select, .fields textarea { background: var(--panel2); border: 1px solid var(--line); border-radius: 8px; padding: 6px 8px; font-size: 15px; min-width: 0; }
+.fields input:focus, .fields select:focus, .fields textarea:focus { outline: 2px solid var(--gold); outline-offset: 0; }
+.fields .wide { grid-column: 1 / -1; }
+.fields textarea { resize: vertical; min-height: 38px; }
+.approve { display: flex; align-items: center; gap: 8px; font-size: 15px !important; color: var(--ink) !important; flex-direction: row !important; padding-top: 18px; }
+.approve input { width: 20px; height: 20px; accent-color: var(--green); }
+.ok { color: var(--green); font-weight: 600; }
+.meta { font-size: 12px; color: var(--soft); margin-top: 8px; }
+select.s-published { color: var(--green); } select.s-hold { color: var(--red); } select.s-approved { color: var(--gold2); } select.s-scheduled { color: var(--blue); }
+
+.toast { position: fixed; left: 50%; bottom: 22px; transform: translateX(-50%) translateY(120px); background: var(--gold); color: #2a1606; padding: 8px 18px; border-radius: 999px; font-weight: 600; transition: transform .25s; z-index: 20; }
+.toast.show { transform: translateX(-50%) translateY(0); }
+.toast.err { background: var(--red); color: #fff; }
+
+dialog { background: var(--panel); color: var(--ink); border: 1px solid var(--line); border-radius: 14px; padding: 20px; width: min(380px, 92vw); }
+dialog::backdrop { background: rgba(0,0,0,.6); }
+dialog h2 { margin: 0 0 12px; font-family: 'Tiro Devanagari Hindi', serif; font-weight: 400; color: var(--gold2); }
+dialog label { display: flex; flex-direction: column; gap: 4px; margin: 10px 0; font-size: 14px; color: var(--soft); }
+dialog input { background: var(--panel2); border: 1px solid var(--line); border-radius: 8px; padding: 8px; }
+dialog menu { display: flex; justify-content: flex-end; gap: 8px; padding: 0; margin: 14px 0 0; }
+dialog button { border: 1px solid var(--line); background: var(--panel2); border-radius: 8px; padding: 6px 14px; cursor: pointer; }
+dialog .primary { background: var(--gold); color: #2a1606; border-color: var(--gold); font-weight: 600; }
+.hint { font-size: 12px; color: var(--soft); margin: 0; }
+dialog label.row { flex-direction: row; align-items: center; gap: 8px; }
+dialog .err { color: var(--red); margin: 4px 0 0; font-size: 14px; }
+.vid { position: relative; flex: none; }
+.vid img { width: 200px; aspect-ratio: 9 / 16; object-fit: cover; cursor: auto; }
+.vid .play { position: absolute; left: 0; right: 0; bottom: 14px; margin: 0 auto; width: 52px; height: 52px; border-radius: 50%; border: none; background: rgba(232,189,106,.92); color: #2a1606; font-size: 26px; cursor: pointer; }
+.media img:not([src]) { background: linear-gradient(110deg, #1d120c 30%, #2c1c12 50%, #1d120c 70%); }
+
+.zoom { position: fixed; inset: 0; background: rgba(0,0,0,.88); display: flex; align-items: center; justify-content: center; z-index: 30; cursor: zoom-out; }
+.zoom img { max-width: 94vw; max-height: 94vh; border-radius: 8px; }
+
+@media (max-width: 720px) {
+  .item { grid-template-columns: 30px 1fr; }
+  .media { grid-column: 2; }
+  .body { grid-column: 1 / -1; }
+  .media img { width: 46vw; } .media video, .vid img { width: 56vw; } .media.multi img { width: 38vw; }
+  .brand h1 { font-size: 24px; }
+}
