@@ -1,5 +1,7 @@
-// Content plan page: the items are fixed (items.enc, decrypted in the browser with the password); what people change (order, dates, status, approval, links,
-// notes) is kept in a Google Sheet through an Apps Script web app (config.js). Without one, changes stay on this device.
+// Content plan page. The items are fixed (items.enc, decrypted in the browser with the page password, which lets
+// anyone it is given to look). What people change (order, dates, status, approval, links, notes) is kept in a Google
+// Sheet through an Apps Script web app (config.js), and only named people may change it, each with their own login;
+// the sheet records every change under the login's name.
 (() => {
   const API = (window.PLAN_API || "").trim();
   const STATUSES = ["Ready for review", "Approved", "Scheduled", "Published", "Hold"];
@@ -8,11 +10,14 @@
   const DAYS = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
   const $ = (s, el = document) => el.querySelector(s);
   let items = [], state = {}, filter = "all";
-  const TABS = [["all", "All", "All"], ["reels", "Reels / Shorts", "Reels"], ["cards", "Cards / Posts", "Cards"]];
+  const TABS = [["all", "All", "All"], ["reels", "Reels / Shorts", "Reels"], ["cards", "Cards / Posts", "Cards"], ["timeline", "Timeline", "Timeline"]];
   let tab = TABS.some((t) => "#" + t[0] === location.hash) ? location.hash.slice(1) : "all";
   const kind = (it) => (it.media.some((m) => m.kind === "video") ? "reels" : "cards");
-  const inTab = (it) => tab === "all" || kind(it) === tab;
-  const me = {name: localStorage.getItem("plan.name") || "", pass: localStorage.getItem("plan.pass") || ""};
+  const inTab = (it) => tab === "all" || tab === "timeline" || kind(it) === tab;
+  const me = {pass: "", user: localStorage.getItem("plan.user") || "", code: localStorage.getItem("plan.code") || "",
+    admin: false, mustChange: false, ok: false};
+  const canEdit = () => !!(API && me.ok && !me.mustChange);
+  const call = (body) => fetch(API, {method: "POST", body: JSON.stringify(body)}).then((r) => r.json());
 
   const toast = (msg, err) => {
     const t = $("#toast"); t.textContent = msg; t.className = "toast show" + (err ? " err" : "");
@@ -47,15 +52,10 @@
   function askUnlock(err) {
     return new Promise((res) => {
       const d = $("#signin");
-      $("#inName").value = me.name;
       $("#inPass").value = "";
       $("#unlockErr").hidden = !err;
       d.oncancel = (e) => e.preventDefault();  // the page shows nothing until it is unlocked
-      d.onclose = () => {
-        me.name = $("#inName").value.trim();
-        localStorage.setItem("plan.name", me.name);
-        res({pw: $("#inPass").value, remember: $("#inRemember").checked});
-      };
+      d.onclose = () => res({pw: $("#inPass").value, remember: $("#inRemember").checked});
       d.showModal();
     });
   }
@@ -78,15 +78,15 @@
     if (remember) localStorage.setItem("plan.pass", pw);
     if (API) {
       try {
-        const r = await fetch(API, {method: "POST", body: JSON.stringify({pass: me.pass, updates: []})}).then((r) => r.json());
+        const r = await call({action: "read", pass: me.pass});
         if (!r.ok) throw new Error(r.error);
         state = Object.fromEntries((r.rows || []).map((x) => [x.id, x]));
       } catch (e) {
         banner("Could not reach the shared sheet. Please reload the page.");
       }
+      if (me.user && me.code) await signIn(me.user, me.code, true);
     } else {
-      state = JSON.parse(localStorage.getItem("plan.local") || "{}");
-      banner("Not connected to the shared sheet yet: changes are kept on this device only.");
+      banner("View only: editing opens once the shared sheet is connected.");
     }
     render();
   }
@@ -95,20 +95,91 @@
   function whoBox() {
     const w = $("#who");
     w.innerHTML = "";
-    w.append(Object.assign(document.createElement("span"), {textContent: (me.name || "") + " "}));
-    const b = Object.assign(document.createElement("button"), {textContent: "Lock", title: "Forget the password on this device"});
-    b.onclick = () => { localStorage.removeItem("plan.pass"); location.reload(); };
-    w.append(b);
+    const btn = (text, fn, title) => { const b = el("button", {textContent: text, title: title || ""}); b.onclick = fn; w.append(b); };
+    if (me.ok) {
+      w.append(el("span", {className: "me", textContent: me.user}));
+      btn("Change password", () => askChange(false));
+      if (me.admin) btn("Reset a password", resetSomeone, "Give someone a new starting password");
+      btn("Sign out", signOut);
+    } else if (API) btn("Sign in to edit", () => askLogin());
+    btn("Lock", () => { localStorage.removeItem("plan.pass"); signOut(); location.reload(); }, "Forget the page password on this device");
+    document.body.classList.toggle("ro", !canEdit());
+  }
+
+  function signOut() {
+    Object.assign(me, {user: "", code: "", ok: false, admin: false, mustChange: false});
+    localStorage.removeItem("plan.user"); localStorage.removeItem("plan.code");
+    render();
+  }
+  async function signIn(user, code, quiet) {
+    try {
+      const r = await call({action: "login", user, code});
+      if (!r.ok) {
+        if (!quiet) return r.error === "locked" ? "Too many tries. Please wait 15 minutes." : "That name and password do not match.";
+        signOut(); return "";
+      }
+      Object.assign(me, {user: r.name, code, ok: true, admin: !!r.admin, mustChange: !!r.mustChange});
+      localStorage.setItem("plan.user", r.name); localStorage.setItem("plan.code", code);
+      if (me.mustChange) setTimeout(() => askChange(true), 0);
+      return "";
+    } catch (e) { return "Could not reach the shared sheet."; }
+  }
+  function askLogin() {
+    const d = $("#login");
+    $("#lgName").value = me.user; $("#lgPass").value = ""; $("#lgErr").hidden = true;
+    d.showModal();
+    $("#lgCancel").onclick = () => d.close();
+    $("#lgForm").onsubmit = async (e) => {
+      e.preventDefault();
+      $("#lgErr").hidden = true;
+      const err = await signIn($("#lgName").value.trim(), $("#lgPass").value);
+      if (err) { $("#lgErr").textContent = err; $("#lgErr").hidden = false; return; }
+      d.close(); toast("Signed in as " + me.user); render();
+    };
+  }
+  function askChange(forced) {
+    const d = $("#chpass");
+    $("#cpNew").value = ""; $("#cpAgain").value = ""; $("#cpErr").hidden = true;
+    $("#cpWhy").textContent = forced ? "Please choose your own password before making changes." : "";
+    $("#cpCancel").hidden = forced;
+    d.oncancel = (e) => { if (forced) e.preventDefault(); };
+    d.showModal();
+    $("#cpCancel").onclick = () => d.close();
+    $("#cpForm").onsubmit = async (e) => {
+      e.preventDefault();
+      const n = $("#cpNew").value, err = (t) => { $("#cpErr").textContent = t; $("#cpErr").hidden = false; };
+      if (n.length < 8) return err("At least 8 characters, please.");
+      if (n !== $("#cpAgain").value) return err("The two passwords are not the same.");
+      try {
+        const r = await call({action: "setpass", user: me.user, code: me.code, newcode: n});
+        if (!r.ok) return err("Not changed: " + r.error);
+      } catch (x) { return err("Could not reach the shared sheet."); }
+      me.code = n; me.mustChange = false; localStorage.setItem("plan.code", n);
+      d.close(); toast("Password changed ✓"); render();
+    };
+  }
+  async function resetSomeone() {
+    const target = (prompt("Whose password should be reset? (their name)") || "").trim();
+    if (!target) return;
+    try {
+      const r = await call({action: "reset", user: me.user, code: me.code, target});
+      if (!r.ok) return toast("Not reset: " + r.error, true);
+      if (r.name === me.user) { me.code = r.password; me.mustChange = true; localStorage.setItem("plan.code", r.password); }
+      alert(`New starting password for ${r.name}:\n\n${r.password}\n\nIt is also in the sheet's Logins tab. They will be asked to change it.`);
+      if (me.mustChange) askChange(true);
+    } catch (e) { toast("Could not reach the shared sheet.", true); }
   }
 
   async function save(updates) {
-    updates.forEach((u) => { state[u.id] = Object.assign({}, state[u.id] || {id: u.id}, u.set, {updated_by: me.name || "", updated_at: "just now"}); });
-    if (!API) { localStorage.setItem("plan.local", JSON.stringify(state)); toast("Saved on this device"); render(); return true; }
+    if (!canEdit()) { render(); if (API && !me.ok) askLogin(); return false; }
+    if (!updates.length) return true;
+    updates.forEach((u) => { state[u.id] = Object.assign({}, state[u.id] || {id: u.id}, u.set, {updated_by: me.user, updated_at: "just now"}); });
     render();
     try {
-      const r = await fetch(API, {method: "POST", body: JSON.stringify({pass: me.pass, who: me.name, updates})}).then((r) => r.json());
+      const r = await call({action: "save", user: me.user, code: me.code, updates});
       if (!r.ok) {
-        if (r.error === "passcode") toast("The sheet's password differs from the page's: please tell the admin", true);
+        if (r.error === "change_password") { me.mustChange = true; askChange(true); }
+        else if (r.error === "login") { toast("Your login has changed: please sign in again", true); signOut(); }
         else toast("Not saved: " + (r.error || ""), true);
         return false;
       }
@@ -131,7 +202,7 @@
   function tabs() {
     const t = $("#tabs"); t.innerHTML = "";
     TABS.forEach(([k, hi, en]) => {
-      const n = items.filter((it) => k === "all" || kind(it) === k).length;
+      const n = items.filter((it) => k === "all" || k === "timeline" || kind(it) === k).length;
       const b = el("button", {className: "tab" + (tab === k ? " on" : ""), role: "tab"});
       b.setAttribute("aria-selected", tab === k);
       b.innerHTML = `${hi} <b>${n}</b>`;
@@ -236,7 +307,7 @@
     const approved = val(it, "approved") === "true";
     const chk = el("input", {type: "checkbox", checked: approved});
     chk.onchange = () => save([{id: it.id, set: chk.checked
-      ? {approved: "true", approved_by: me.name || "", status: st === "Ready for review" || st === "Hold" ? "Approved" : st}
+      ? {approved: "true", approved_by: me.user, status: st === "Ready for review" || st === "Hold" ? "Approved" : st}
       : {approved: "false", approved_by: ""}}]);
     const appr = el("label", {className: "approve"}, [chk, approved ? el("span", {className: "ok", textContent: "Approved" + (val(it, "approved_by") ? " · " + val(it, "approved_by") : "")}) : "Approve"]);
     const pub = el("input", {type: "date", value: val(it, "published_on")});
@@ -247,6 +318,7 @@
     notes.onchange = () => save([{id: it.id, set: {notes: notes.value}}]);
     f.append(field("Planned date", date), field("Time", time), field("Status", sel), appr,
       field("Published on", pub), field("Post link", link), field("Notes", notes, "wide"));
+    if (!canEdit()) f.querySelectorAll("input, select, textarea").forEach((x) => (x.disabled = true));
     body.append(f);
     if (val(it, "link")) body.append(el("p", {className: "meta"}, [el("a", {href: val(it, "link"), target: "_blank", rel: "noopener", textContent: "View post ↗"})]));
     const s = state[it.id];
@@ -267,6 +339,7 @@
     const all = items.slice().sort((a, b) => order(a) - order(b));
     const shown = all.filter((it) => inTab(it) && (filter === "all" || val(it, "status") === filter));
     const L = $("#list"); L.innerHTML = "";
+    if (tab === "timeline") return timeline(shown, L);
     let month = "";
     shown.forEach((it) => {
       const d = val(it, "date");
@@ -277,6 +350,71 @@
       L.append(c);
     });
     if (!shown.length) L.append(el("p", {className: "loading", textContent: "Nothing here."}));
+  }
+
+  // ---- timeline: every item on its planned day, cards and reels together ----
+  const short = (it) => (it.id.startsWith("babuji-") ? "Babuji " + it.id.split("-")[1] : it.id);
+  const mins = (t) => { const m = /(\d+):(\d+)\s*(am|pm)?/i.exec(t || ""); if (!m) return 9999; let h = +m[1] % 12; if (/pm/i.test(m[3] || "")) h += 12; return h * 60 + +m[2]; };
+  const iso = (d) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+  function jump(id) {
+    tab = "all"; filter = "all"; history.replaceState(null, "", "#all"); render();
+    const a = document.querySelector(`.item[data-id="${id}"]`);
+    if (a) { a.scrollIntoView({block: "center"}); a.classList.add("flash"); setTimeout(() => a.classList.remove("flash"), 1600); }
+  }
+  function chip(it) {
+    const st = val(it, "status");
+    const c = el("button", {className: `tl-chip k-${kind(it)} s-${st.split(" ")[0].toLowerCase()}`, title: `${it.title} · ${HI[st]} · ${it.master}`});
+    const m = it.media[0], th = el("img", {alt: ""});
+    th.dataset.m = JSON.stringify(m.kind === "video" ? m.poster : m.src);
+    seen.observe(th);
+    c.append(th, el("span", {className: "tl-name", textContent: short(it)}), el("span", {className: "tl-time", textContent: val(it, "time")}));
+    c.onclick = () => jump(it.id);
+    if (canEdit()) { c.draggable = true; c.ondragstart = (e) => e.dataTransfer.setData("text/plain", it.id); }
+    return c;
+  }
+  function dropDay(cell, day) {
+    if (!canEdit()) return;
+    cell.ondragover = (e) => { e.preventDefault(); cell.classList.add("over"); };
+    cell.ondragleave = () => cell.classList.remove("over");
+    cell.ondrop = (e) => {
+      e.preventDefault(); cell.classList.remove("over");
+      const id = e.dataTransfer.getData("text/plain");
+      const it = items.find((x) => x.id === id);
+      if (it && val(it, "date") !== day) save([{id, set: {date: day}}]);
+    };
+  }
+  function timeline(list, L) {
+    const byDay = {};
+    list.forEach((it) => { const d = val(it, "date"); if (/^\d{4}-\d{2}-\d{2}$/.test(d)) (byDay[d] = byDay[d] || []).push(it); });
+    Object.values(byDay).forEach((a) => a.sort((x, y) => mins(val(x, "time")) - mins(val(y, "time")) || order(x) - order(y)));
+    const days = Object.keys(byDay).sort(), today = iso(new Date());
+    L.append(el("div", {className: "tl-legend"}, [el("span", {className: "k k-cards", textContent: "Card / post"}), el("span", {className: "k k-reels", textContent: "Reel / Short"}),
+      el("span", {className: "hint", textContent: canEdit() && !matchMedia("(max-width: 720px)").matches ? "Click an item to open it. Drag it to another day to move it." : "Click an item to open it."})]));
+    if (!days.length) { L.append(el("p", {className: "loading", textContent: "Nothing dated here."})); }
+    else if (matchMedia("(max-width: 720px)").matches) {  // phones: one line per day
+      days.forEach((d) => {
+        const row = el("div", {className: "tl-day-row" + (d === today ? " today" : "")}, [el("div", {className: "tl-date", textContent: niceDate(d)}), el("div", {className: "tl-chips"}, byDay[d].map(chip))]);
+        L.append(row);
+      });
+    } else {
+      // one continuous calendar, from the week of the first planned item to the week of the last
+      const start = new Date(days[0] + "T00:00:00"), end = new Date(days[days.length - 1] + "T00:00:00");
+      start.setDate(start.getDate() - ((start.getDay() + 6) % 7));
+      end.setDate(end.getDate() + (6 - ((end.getDay() + 6) % 7)));
+      const grid = el("div", {className: "tl-grid"});
+      ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"].forEach((w) => grid.append(el("div", {className: "tl-wd", textContent: w})));
+      for (const d = new Date(start); d <= end; d.setDate(d.getDate() + 1)) {
+        const key = iso(d), label = d.getDate() === 1 || +d === +start ? `${d.getDate()} ${MONTHS[d.getMonth()].slice(0, 3)}` : String(d.getDate());
+        const cell = el("div", {className: "tl-cell" + (d.getMonth() % 2 ? " alt" : "") + (key === today ? " today" : "") + (key < today ? " past" : "")},
+          [el("div", {className: "tl-n" + (label.length > 2 ? " m" : ""), textContent: label})]);
+        (byDay[key] || []).forEach((it) => cell.append(chip(it)));
+        dropDay(cell, key);
+        grid.append(cell);
+      }
+      L.append(grid);
+    }
+    const undated = list.filter((it) => !/^\d{4}-\d{2}-\d{2}$/.test(val(it, "date")));
+    if (undated.length) L.append(el("h2", {className: "month", textContent: "No date yet"}), el("div", {className: "tl-chips"}, undated.map(chip)));
   }
 
   $("#byDate").onclick = () => {

@@ -29,11 +29,32 @@
 <dialog id="signin">
   <form method="dialog">
     <h2>Open the content plan</h2>
-    <label>Password<input id="inPass" type="password" autocomplete="current-password" required autofocus></label>
-    <label>Your name<input id="inName" autocomplete="name" required></label>
+    <label>Page password<input id="inPass" type="password" autocomplete="current-password" required autofocus></label>
     <label class="row"><input id="inRemember" type="checkbox" checked> Remember on this device</label>
     <p class="err" id="unlockErr" hidden>That password is not right.</p>
     <menu><button value="ok" class="primary">Open</button></menu>
+  </form>
+</dialog>
+
+<dialog id="login">
+  <form id="lgForm">
+    <h2>Sign in to make changes</h2>
+    <label>Your name<input id="lgName" autocomplete="username" required></label>
+    <label>Your password<input id="lgPass" type="password" autocomplete="current-password" required></label>
+    <p class="err" id="lgErr" hidden></p>
+    <p class="hint">Forgot it? Ask Abhishek to reset it.</p>
+    <menu><button type="button" id="lgCancel">Cancel</button><button value="ok" class="primary">Sign in</button></menu>
+  </form>
+</dialog>
+
+<dialog id="chpass">
+  <form id="cpForm">
+    <h2>Change your password</h2>
+    <p class="hint" id="cpWhy"></p>
+    <label>New password<input id="cpNew" type="password" autocomplete="new-password" required minlength="8"></label>
+    <label>New password again<input id="cpAgain" type="password" autocomplete="new-password" required></label>
+    <p class="err" id="cpErr" hidden></p>
+    <menu><button type="button" id="cpCancel">Cancel</button><button value="ok" class="primary">Save</button></menu>
   </form>
 </dialog>
 

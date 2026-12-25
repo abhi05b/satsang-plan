@@ -1,2 +1,2 @@
-// The Google Apps Script web app URL (see apps-script.gs). Empty: the page works on this device only.
+// The Google Apps Script web app URL. Empty: view only until the shared sheet is connected.
 window.PLAN_API = "";
